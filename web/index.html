@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Obsidian 插件安装器</title>
+<link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="brand"><div class="logo">◆</div><div class="title"><h1>Obsidian 插件安装器</h1><p>绕过内置社区商店，直接搜索并安装插件</p></div></div>
+  </div>
+  <div class="vaultPanel">
+    <div class="vaultLabel">当前 Vault</div>
+    <div class="vaultPath" id="vaultPath">正在检测...</div>
+    <div class="vaultEditor">
+      <input class="input vaultInput" id="vaultInput" placeholder="/path/to/your/vault" />
+      <button class="ghost" id="browseVaultBtn">浏览</button>
+      <button class="ghost" id="applyVaultBtn">应用 Vault</button>
+    </div>
+  </div>
+  <div class="searchbar">
+    <input class="input" id="q" placeholder="搜索插件：dataview / calendar / tasks / kanban ..." autofocus />
+    <button class="primary" id="searchBtn">搜索</button>
+    <button class="ghost" id="refreshBtn">刷新列表</button>
+  </div>
+  <div class="layout">
+    <section class="card">
+      <div class="toolbar"><span id="count">正在加载...</span><span>双击可安装</span></div>
+      <div class="list" id="list"><div class="empty"><span class="spinner"></span>正在加载插件列表...</div></div>
+    </section>
+    <aside class="card detail">
+      <h2 id="dName">请选择插件</h2>
+      <div class="sub" id="dSub">从左侧搜索结果中选择一个插件查看详情。</div>
+      <div class="kv"><b>ID</b><span id="dId">-</span></div>
+      <div class="kv"><b>作者</b><span id="dAuthor">-</span></div>
+      <div class="kv"><b>仓库</b><span id="dRepo">-</span></div>
+      <div class="description" id="dDesc">提示：安装完成后需要重启 Obsidian 才能加载新插件。</div>
+      <div class="actions">
+        <button class="green" id="installBtn" disabled>安装选中插件</button>
+        <button class="ghost" id="openDirBtn">打开插件目录</button>
+        <button class="ghost" id="obsidianBtn">启动 Obsidian</button>
+      </div>
+      <div class="log" id="log">等待操作...</div>
+    </aside>
+  </div>
+</div>
+<div class="modal" id="folderModal" hidden>
+  <div class="modalPanel">
+    <div class="modalHead">
+      <div>
+        <div class="modalTitle">选择 Vault 文件夹</div>
+        <div class="folderPath" id="folderPath">-</div>
+      </div>
+      <button class="ghost compact" id="closeFolderBtn">关闭</button>
+    </div>
+    <div class="folderTools">
+      <button class="ghost compact" id="homeFolderBtn">Home</button>
+      <button class="ghost compact" id="upFolderBtn">上一级</button>
+      <button class="green compact" id="chooseFolderBtn">选择当前文件夹</button>
+    </div>
+    <div class="folderHint" id="folderHint"></div>
+    <div class="folderList" id="folderList"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>
