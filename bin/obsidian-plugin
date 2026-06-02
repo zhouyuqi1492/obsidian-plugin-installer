@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+import json
+import os
+import sys
+import urllib.request
+import urllib.error
+from pathlib import Path
+
+def resolve_vault():
+    env = os.environ.get('OBSIDIAN_VAULT_PATH')
+    if env:
+        return Path(env).expanduser()
+
+    # Obsidian app config locations for AppImage/deb, Flatpak, and Snap.
+    configs = [
+        Path.home() / '.config' / 'obsidian' / 'obsidian.json',
+        Path.home() / '.var' / 'app' / 'md.obsidian.Obsidian' / 'config' / 'obsidian' / 'obsidian.json',
+        Path.home() / 'snap' / 'obsidian' / 'current' / '.config' / 'obsidian' / 'obsidian.json',
+    ]
+    for cfg in configs:
+        try:
+            data = json.loads(cfg.read_text(encoding='utf-8'))
+            vaults = data.get('vaults', {})
+            open_vaults = [v for v in vaults.values() if v.get('open') and v.get('path')]
+            candidates = open_vaults or [v for v in vaults.values() if v.get('path')]
+            if candidates:
+                candidates.sort(key=lambda v: v.get('ts', 0), reverse=True)
+                path = Path(candidates[0]['path']).expanduser()
+                if path.exists():
+                    return path
+        except Exception:
+            pass
+
+    fallbacks = [
+        Path.home() / 'Documents' / 'Obsidian Vault',
+        Path.home() / 'Obsidian Vault',
+    ]
+    for path in fallbacks:
+        if path.exists():
+            return path
+
+    raise RuntimeError('Could not determine vault path. Set OBSIDIAN_VAULT_PATH=/path/to/your/vault')
+
+
+VAULT = resolve_vault()
+PLUGIN_LIST_URL = 'https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugins.json'
+
+
+def fetch(url, timeout=60):
+    req = urllib.request.Request(url, headers={'User-Agent': 'obsidian-plugin-helper/1.0'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def fetch_text(url, timeout=60):
+    return fetch(url, timeout).decode('utf-8', 'replace')
+
+
+def load_plugin_list():
+    cache = Path.home() / '.cache' / 'obsidian-community-plugins.json'
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data = fetch_text(PLUGIN_LIST_URL)
+        cache.write_text(data, encoding='utf-8')
+    except Exception as e:
+        if cache.exists():
+            print(f'网络获取插件列表失败，使用本地缓存: {cache}', file=sys.stderr)
+            data = cache.read_text(encoding='utf-8')
+        else:
+            raise RuntimeError(f'无法获取插件列表: {e}')
+    return json.loads(data)
+
+
+def find_plugins(query):
+    q = query.lower()
+    items = load_plugin_list()
+    res = []
+    for p in items:
+        hay = ' '.join(str(p.get(k, '')) for k in ['id', 'name', 'author', 'description', 'repo']).lower()
+        if q in hay:
+            res.append(p)
+    return res
+
+
+def get_plugin(plugin_id):
+    items = load_plugin_list()
+    for p in items:
+        if p.get('id') == plugin_id or p.get('name', '').lower() == plugin_id.lower():
+            return p
+    # substring fallback
+    matches = find_plugins(plugin_id)
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        print('找到多个匹配，请使用精确 id：')
+        for p in matches[:20]:
+            print(f"  {p.get('id'):35} {p.get('name')}  repo={p.get('repo')}")
+        sys.exit(2)
+    raise RuntimeError(f'找不到插件: {plugin_id}')
+
+
+def download_asset(repo, asset):
+    # GitHub supports latest/download redirects for most Obsidian plugin assets.
+    urls = [
+        f'https://github.com/{repo}/releases/latest/download/{asset}',
+        f'https://ghproxy.net/https://github.com/{repo}/releases/latest/download/{asset}',
+    ]
+    last_err = None
+    for url in urls:
+        try:
+            return fetch(url, timeout=120)
+        except Exception as e:
+            last_err = e
+    raise RuntimeError(f'下载 {asset} 失败: {last_err}')
+
+
+def enable_plugin(plugin_id):
+    cfg = VAULT / '.obsidian' / 'community-plugins.json'
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    if cfg.exists():
+        try:
+            arr = json.loads(cfg.read_text(encoding='utf-8'))
+        except Exception:
+            arr = []
+    else:
+        arr = []
+    if plugin_id not in arr:
+        arr.append(plugin_id)
+    cfg.write_text(json.dumps(arr, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def install(plugin_id):
+    p = get_plugin(plugin_id)
+    pid = p['id']
+    repo = p['repo']
+    dest = VAULT / '.obsidian' / 'plugins' / pid
+    dest.mkdir(parents=True, exist_ok=True)
+    print(f'安装插件: {p.get("name")}')
+    print(f'id: {pid}')
+    print(f'repo: {repo}')
+    required = ['manifest.json', 'main.js']
+    optional = ['styles.css']
+    for asset in required + optional:
+        try:
+            data = download_asset(repo, asset)
+        except Exception as e:
+            if asset in optional:
+                print(f'可选文件不存在或下载失败，跳过: {asset}')
+                continue
+            raise
+        (dest / asset).write_bytes(data)
+        print(f'写入: {dest / asset} ({len(data)} bytes)')
+    # Prefer manifest id from downloaded manifest.
+    mf = json.loads((dest / 'manifest.json').read_text(encoding='utf-8'))
+    actual_id = mf.get('id', pid)
+    if actual_id != pid:
+        new_dest = VAULT / '.obsidian' / 'plugins' / actual_id
+        if new_dest != dest:
+            if new_dest.exists():
+                pass
+            else:
+                dest.rename(new_dest)
+            dest = new_dest
+            pid = actual_id
+    enable_plugin(pid)
+    print('已启用。请重启 Obsidian。')
+    print(f'插件目录: {dest}')
+
+
+def usage():
+    print('用法:')
+    print('  obsidian-plugin search <关键词>')
+    print('  obsidian-plugin install <插件id或名称>')
+    print('示例:')
+    print('  obsidian-plugin search calendar')
+    print('  obsidian-plugin install calendar')
+
+
+def main():
+    if len(sys.argv) < 3:
+        usage(); return 1
+    cmd = sys.argv[1]
+    arg = ' '.join(sys.argv[2:])
+    if cmd == 'search':
+        res = find_plugins(arg)
+        print(f'找到 {len(res)} 个结果，显示前 30 个：')
+        for p in res[:30]:
+            print(f"{p.get('id'):35} {p.get('name')}")
+            print(f"    repo: {p.get('repo')}")
+            desc = p.get('description') or ''
+            if desc:
+                print(f"    {desc[:160]}")
+        return 0
+    if cmd == 'install':
+        install(arg)
+        return 0
+    usage(); return 1
+
+if __name__ == '__main__':
+    raise SystemExit(main())

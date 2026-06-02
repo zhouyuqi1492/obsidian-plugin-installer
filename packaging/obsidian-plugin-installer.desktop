@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Obsidian Plugin Installer
+Name[zh_CN]=Obsidian 插件安装器
+Exec=obsidian-plugin-web
+Terminal=false
+Type=Application
+Icon=obsidian
+Categories=Office;Utility;
+Comment=Search and install Obsidian community plugins in a clean web UI
+Comment[zh_CN]=用清晰美观的本地网页界面搜索并安装 Obsidian 社区插件
